@@ -124,10 +124,13 @@ Repositories and portals:
    * [BASE](https://api.base-search.net/cgi-bin/BaseHttpSearchInterface.fcgi?func=PerformSearch&query=(University%20of%20Mannheim%20AND%20dctypenorm:7))
    * [Google Dataset Search](https://datasetsearch.research.google.com/search?src=0&query=%22university%20of%20mannheim%22)
    * [OpenAIRE Search](https://explore.openaire.eu/search/find?type=%22datasets%22,%22software%22&resultbestaccessright=%22Open%2520Access%22&fv0=%22university%20of%20mannheim%22&f0=q)
+   * [OpenAlex](https://api.openalex.org/works?filter=authorships.institutions.ror:https://ror.org/031bsb921,type:dataset)
 
 ## Harvested Metadata
 
 See folder `./data/`.
+
+Records from OpenAIRE and OpenAlex are only added to `unified_mannheim_metadata_cleaned` if they are not in MaDaBi yet. Records are matched by DOI, so versions with their own DOI are kept; titles are only compared if a DOI is missing. Collective DOIs (e.g. the "all versions" DOI at Zenodo) are skipped if one of their versions is already included. Records found in both sources are taken from OpenAIRE. The OpenAlex harvester needs a free [API key](https://help.openalex.org/api/authentication/) in the environment variable `OPENALEX_API_KEY` (in GitHub Actions: repository secret of the same name).
 
 ## Building the datagraphy with AI (metadata extraction)
 

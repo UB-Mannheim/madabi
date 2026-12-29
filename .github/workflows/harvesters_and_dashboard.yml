@@ -24,12 +24,16 @@ jobs:
           pip install -r code/requirements.txt
 
       - name: Run harvesters and dashboard creation
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
         run: |
           cd code
           python harvester/gesis.py
           python harvester/zenodo.py
           python harvester/madata.py
           python harvester/harvard_dataverse.py
+          python harvester/openaire.py
+          python harvester/openalex.py
           python merge_metadata.py
           python cleaning_metadata.py
           python create_dashboard.py

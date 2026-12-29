@@ -1,13 +1,73 @@
 import pandas as pd
+import requests
 import re
 from bs4 import BeautifulSoup
 import ast
 import html
 from openpyxl import load_workbook
 from openpyxl.styles import Font
+from helper.normalize import extract_doi_from_text, normalize_doi, normalize_title
 
 # Load files
 metadata_df = pd.read_csv('../data/unified_mannheim_metadata.csv')
+openaire_df = pd.read_csv('../data/openaire.csv')
+openalex_df = pd.read_csv('../data/openalex.csv')
+
+# Add OpenAIRE and OpenAlex records that are not in MaDaBi yet
+def _doi_keys(df):
+    return df["DOI"].apply(lambda x: normalize_doi(extract_doi_from_text(x)))
+
+def _title_keys(df):
+    return df["Title"].apply(normalize_title)
+
+def filter_new_records(df, reference_df):
+    """Keep records that are not in reference_df. Records are compared by DOI, so versions with
+    their own DOI are kept. Titles are only compared if the DOI is missing on either side."""
+    dois, titles = _doi_keys(df), _title_keys(df)
+    ref_dois, ref_titles = _doi_keys(reference_df), _title_keys(reference_df)
+
+    known_doi = (dois != "") & dois.isin(ref_dois)
+    known_title = (titles != "") & (
+        titles.isin(ref_titles[ref_dois == ""]) | ((dois == "") & titles.isin(ref_titles))
+    )
+    is_new = ~known_doi & ~known_title
+
+    # Duplicates within the source: same DOI, or same title if there is no DOI
+    keys = dois.where(dois != "", titles)
+    return df[is_new & ~keys.where(is_new).duplicated()]
+
+def get_datacite_versions(dois, batch_size=50):
+    """Return {DOI: DOIs of its versions} for collective DOIs, e.g. the "all versions" DOI at Zenodo."""
+    versions = {}
+    for i in range(0, len(dois), batch_size):
+        params = {"ids": ",".join(dois[i:i + batch_size]), "page[size]": batch_size}
+        response = requests.get("https://api.datacite.org/dois", params=params)
+        response.raise_for_status()
+        for record in response.json()["data"]:
+            versions[normalize_doi(record["id"])] = {
+                normalize_doi(rel.get("relatedIdentifier"))
+                for rel in record["attributes"].get("relatedIdentifiers") or []
+                if rel.get("relationType") == "HasVersion"
+            }
+    return versions
+
+# MADATA is still part of metadata_df here, so its records are not added again via OpenAIRE or OpenAlex.
+# Records found in both sources (OpenAIRE or OpenAlex) are taken from OpenAIRE.
+new_records_df = pd.concat([
+    filter_new_records(openaire_df, metadata_df),
+    filter_new_records(openalex_df, pd.concat([metadata_df, openaire_df]))
+], ignore_index=True).drop(columns="Publisher")
+
+# Skip collective DOIs if at least one of their versions is already included
+new_dois = _doi_keys(new_records_df)
+included_dois = (set(_doi_keys(metadata_df)) | set(new_dois)) - {""}
+versions = get_datacite_versions([doi for doi in new_dois if doi])
+is_collective = new_dois.apply(lambda doi: bool(versions.get(doi, set()) & included_dois))
+new_records_df = new_records_df[~is_collective]
+print(f"New records: {new_records_df['Source'].value_counts().to_dict()}, "
+      f"skipped collective DOIs: {is_collective.sum()}")
+
+metadata_df = pd.concat([metadata_df, new_records_df], ignore_index=True)
 
 # Precompiled regex patterns
 _RE_CTRL          = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
