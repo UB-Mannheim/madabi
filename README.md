@@ -130,7 +130,7 @@ Repositories and portals:
 
 See folder `./data/`.
 
-Records from OpenAIRE and OpenAlex are only added to `unified_mannheim_metadata_cleaned` if they are not in MaDaBi yet. Records are matched by persistent ID (DOI or Handle); titles are only compared if a PID is missing. Collective DOIs (e.g. the "all versions" DOI at Zenodo) are skipped if one of their versions is already included (DataCite, DOI only). Records found in both sources are taken from OpenAIRE. The cleaned table stores `PID` and `PID_Type` instead of `DOI`. The OpenAlex harvester needs a free [API key](https://help.openalex.org/api/authentication/) in the environment variable `OPENALEX_API_KEY` (in GitHub Actions: repository secret of the same name).
+OpenAIRE and OpenAlex contribute datasets and software. Records from OpenAIRE and OpenAlex are only added to `unified_mannheim_metadata_cleaned` if they are not in MaDaBi yet. Records are matched by persistent ID (DOI or Handle); titles are only compared if a PID is missing. Collective DOIs (e.g. the "all versions" DOI at Zenodo) are skipped if one of their versions is already included (DataCite, DOI only). Records found in both sources are taken from OpenAIRE. The cleaned table stores `PID` and `PID_Type` instead of `DOI`. The OpenAlex harvester needs a free [API key](https://help.openalex.org/api/authentication/) in the environment variable `OPENALEX_API_KEY` (in GitHub Actions: repository secret of the same name).
 
 ## Building the datagraphy with AI (metadata extraction)
 

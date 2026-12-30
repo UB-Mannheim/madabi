@@ -17,6 +17,8 @@ if not api_key:
 # Sent as header so that the key does not show up in URLs or error messages
 headers = {"Authorization": f"Bearer {api_key}"}
 
+TYPE_MAP = {"dataset": "Dataset", "software": "software"}
+
 
 def extract_authors(work):
     names = [(a.get("author") or {}).get("display_name") for a in work.get("authorships") or []]
@@ -36,8 +38,8 @@ def extract_abstract(work):
 
 
 params = {
-    "filter": f"authorships.institutions.ror:{ror_id},type:dataset",
-    "select": "doi,title,publication_year,authorships,primary_location,abstract_inverted_index",
+    "filter": f"authorships.institutions.ror:{ror_id},type:dataset|software",
+    "select": "doi,title,type,publication_year,authorships,primary_location,abstract_inverted_index",
     "per-page": 100,
     "cursor": "*",
 }
@@ -80,7 +82,7 @@ for work in all_works:
         "Affiliations": "University of Mannheim",
         "Year": work.get("publication_year"),
         "License": location.get("license") or "",
-        "Type": "Dataset",
+        "Type": TYPE_MAP.get((work.get("type") or "").lower(), work.get("type") or ""),
         "Source": "OpenAlex",
         "Publisher": extract_publisher(location),
     })

@@ -22,6 +22,7 @@ def get_org_id_from_ror(ror_id):
 
 
 PID_PRIORITY = ("doi", "handle")
+TYPE_MAP = {"dataset": "Dataset", "software": "software"}
 
 
 def extract_pid(product):
@@ -59,7 +60,7 @@ def extract_license(product):
 
 # Step 1: Resolve the OpenAIRE organization ID
 params = {
-    "type": "dataset",
+    "type": "dataset,software",
     "relOrganizationId": get_org_id_from_ror(ror_id),
     "pageSize": page_size,
     "cursor": "*",
@@ -98,7 +99,7 @@ for product in all_products:
         "Affiliations": "University of Mannheim",
         "Year": (product.get("publicationDate") or "")[:4],
         "License": extract_license(product),
-        "Type": "Dataset",
+        "Type": TYPE_MAP.get((product.get("type") or "").lower(), product.get("type") or ""),
         "Source": "OpenAIRE",
         "Publisher": product.get("publisher") or "",
     })
