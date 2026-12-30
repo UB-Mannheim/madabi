@@ -6,34 +6,43 @@ import ast
 import html
 from openpyxl import load_workbook
 from openpyxl.styles import Font
-from helper.normalize import extract_doi_from_text, normalize_doi, normalize_title
+from helper.normalize import normalize_doi, normalize_title, pid_key
 
 # Load files
 metadata_df = pd.read_csv('../data/unified_mannheim_metadata.csv')
 openaire_df = pd.read_csv('../data/openaire.csv')
 openalex_df = pd.read_csv('../data/openalex.csv')
 
+metadata_df["PID"] = metadata_df["DOI"]
+metadata_df["PID_Type"] = "DOI"
+
 # Add OpenAIRE and OpenAlex records that are not in MaDaBi yet
+def _pid_keys(df):
+    return df.apply(lambda r: pid_key(r["PID"], r["PID_Type"]), axis=1)
+
 def _doi_keys(df):
-    return df["DOI"].apply(lambda x: normalize_doi(extract_doi_from_text(x)))
+    keys = _pid_keys(df)
+    is_doi = df["PID_Type"].fillna("").str.upper() == "DOI"
+    return keys.where(is_doi, "").str.removeprefix("doi:")
 
 def _title_keys(df):
     return df["Title"].apply(normalize_title)
 
 def filter_new_records(df, reference_df):
-    """Keep records that are not in reference_df. Records are compared by DOI, so versions with
-    their own DOI are kept. Titles are only compared if the DOI is missing on either side."""
-    dois, titles = _doi_keys(df), _title_keys(df)
-    ref_dois, ref_titles = _doi_keys(reference_df), _title_keys(reference_df)
+    """Keep records that are not in reference_df. Records are compared by PID (DOI or Handle),
+    so versions with their own PID are kept. Titles are only compared if the PID is missing
+    on either side."""
+    pids, titles = _pid_keys(df), _title_keys(df)
+    ref_pids, ref_titles = _pid_keys(reference_df), _title_keys(reference_df)
 
-    known_doi = (dois != "") & dois.isin(ref_dois)
+    known_pid = (pids != "") & pids.isin(ref_pids)
     known_title = (titles != "") & (
-        titles.isin(ref_titles[ref_dois == ""]) | ((dois == "") & titles.isin(ref_titles))
+        titles.isin(ref_titles[ref_pids == ""]) | ((pids == "") & titles.isin(ref_titles))
     )
-    is_new = ~known_doi & ~known_title
+    is_new = ~known_pid & ~known_title
 
-    # Duplicates within the source: same DOI, or same title if there is no DOI
-    keys = dois.where(dois != "", titles)
+    # Duplicates within the source: same PID, or same title if there is no PID
+    keys = pids.where(pids != "", titles)
     return df[is_new & ~keys.where(is_new).duplicated()]
 
 def get_datacite_versions(dois, batch_size=50):
@@ -58,11 +67,13 @@ new_records_df = pd.concat([
     filter_new_records(openalex_df, pd.concat([metadata_df, openaire_df]))
 ], ignore_index=True).drop(columns="Publisher")
 
-# Skip collective DOIs if at least one of their versions is already included
+# Skip collective DOIs if at least one of their versions is already included.
+# DataCite only knows DOIs; Handle rows are left unchanged.
 new_dois = _doi_keys(new_records_df)
 included_dois = (set(_doi_keys(metadata_df)) | set(new_dois)) - {""}
 versions = get_datacite_versions([doi for doi in new_dois if doi])
-is_collective = new_dois.apply(lambda doi: bool(versions.get(doi, set()) & included_dois))
+is_doi = new_records_df["PID_Type"].fillna("").str.upper() == "DOI"
+is_collective = is_doi & new_dois.apply(lambda doi: bool(versions.get(doi, set()) & included_dois))
 new_records_df = new_records_df[~is_collective]
 print(f"New records: {new_records_df['Source'].value_counts().to_dict()}, "
       f"skipped collective DOIs: {is_collective.sum()}")
@@ -213,14 +224,42 @@ def clean_doi(value) -> str:
 
     return f"https://doi.org/{doi}"
 
+def clean_handle(value) -> str:
+    if value is None or pd.isna(value):
+        return _MISSING_TOKEN
+
+    s = str(value).strip()
+    if not s:
+        return _MISSING_TOKEN
+
+    s = re.sub(r"^https?://(hdl\.)?handle\.net/", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"^hdl:", "", s, flags=re.IGNORECASE).strip()
+    if not s:
+        return _MISSING_TOKEN
+
+    return f"https://hdl.handle.net/{s}"
+
+def clean_pid(value, pid_type) -> str:
+    kind = "" if pid_type is None or (isinstance(pid_type, float) and pd.isna(pid_type)) else str(pid_type).upper()
+    if kind == "DOI":
+        return clean_doi(value)
+    if kind == "HANDLE":
+        return clean_handle(value)
+    return _MISSING_TOKEN
+
 # Apply cleaning functions
 metadata_df["Description"] = metadata_df["Description"].apply(clean_description)
 metadata_df["Title"] = metadata_df["Title"].apply(clean_title)
-metadata_df["DOI"] = metadata_df["DOI"].apply(clean_doi)
+metadata_df["PID"] = [
+    clean_pid(value, pid_type)
+    for value, pid_type in zip(metadata_df["PID"], metadata_df["PID_Type"])
+]
+metadata_df = metadata_df.drop(columns=["DOI"])
 
 # Reorder cols
 desired_order = [
-    "DOI",
+    "PID",
+    "PID_Type",
     "Type",
     "Title",
     "Creators",
@@ -256,18 +295,18 @@ metadata_df.to_csv('../data/unified_mannheim_metadata_cleaned.csv', index=False)
 # Save to JSON
 metadata_df.to_json("../data/unified_mannheim_metadata_cleaned.json", orient="records")
 
-# Save to XLSX with hyperlink objects for col DOI
+# Save to XLSX with hyperlink objects for col PID
 excel_path = '../data/unified_mannheim_metadata_cleaned.xlsx'
 metadata_df.to_excel(excel_path, index=False, sheet_name='Datenbibliografie')
 
 wb = load_workbook(excel_path)
 ws = wb['Datenbibliografie']
 
-doi_col_idx = metadata_df.columns.get_loc("DOI") + 1
+pid_col_idx = metadata_df.columns.get_loc("PID") + 1
 link_font = Font(color="0000EE", underline="single")
 
 for row_idx in range(2, ws.max_row + 1):  # row 1 = header
-    cell = ws.cell(row=row_idx, column=doi_col_idx)
+    cell = ws.cell(row=row_idx, column=pid_col_idx)
     value = cell.value
 
     if isinstance(value, str) and value and value != _MISSING_TOKEN:

@@ -21,17 +21,28 @@ def get_org_id_from_ror(ror_id):
     return results[0]["id"]
 
 
-def extract_doi(product):
+PID_PRIORITY = ("doi", "handle")
+
+
+def extract_pid(product):
+    found = {}
     for pid in product.get("pids") or []:
-        if (pid.get("scheme") or "").lower() == "doi":
-            return pid.get("value") or ""
+        scheme = (pid.get("scheme") or "").lower()
+        value = pid.get("value") or ""
+        if scheme and value and scheme not in found:
+            found[scheme] = value
 
     for instance in product.get("instances") or []:
         for alt in instance.get("alternateIdentifiers") or []:
-            if (alt.get("scheme") or "").lower() == "doi":
-                return alt.get("value") or ""
+            scheme = (alt.get("scheme") or "").lower()
+            value = alt.get("value") or ""
+            if scheme and value and scheme not in found:
+                found[scheme] = value
 
-    return ""
+    for scheme in PID_PRIORITY:
+        if found.get(scheme):
+            return found[scheme], "DOI" if scheme == "doi" else scheme.capitalize()
+    return "", ""
 
 
 def extract_authors(product):
@@ -72,14 +83,15 @@ while True:
 # Step 3: Extract metadata
 records_list = []
 for product in all_products:
-    doi = extract_doi(product)
+    pid, pid_type = extract_pid(product)
 
     # Skip DOIs of single files inside a dataset (e.g. 10.7910/DVN/XXXXXX/YYYYYY)
-    if doi.count("/") == 3:
+    if pid_type == "DOI" and pid.count("/") == 3:
         continue
 
     records_list.append({
-        "DOI": doi,
+        "PID": pid,
+        "PID_Type": pid_type,
         "Title": product.get("mainTitle") or "",
         "Creators": extract_authors(product),
         "Description": (product.get("descriptions") or [""])[0],

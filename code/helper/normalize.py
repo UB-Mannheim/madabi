@@ -22,6 +22,28 @@ def normalize_doi(raw):
     return "" if s in _MISSING_DOI_TOKENS else s
 
 
+def normalize_handle(raw):
+    """Normalize a Handle for comparison: no URL or hdl: prefix."""
+    s = str(raw).strip()
+    if s.lower() in _MISSING_DOI_TOKENS:
+        return ""
+    s = re.sub(r"^https?://(hdl\.)?handle\.net/", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"^hdl:", "", s, flags=re.IGNORECASE).strip()
+    return "" if s.lower() in _MISSING_DOI_TOKENS else s
+
+
+def pid_key(value, pid_type):
+    """Comparison key that keeps DOI and Handle namespaces apart."""
+    kind = str(pid_type).strip().upper()
+    if kind == "DOI":
+        doi = normalize_doi(extract_doi_from_text(value) or value)
+        return f"doi:{doi}" if doi else ""
+    if kind == "HANDLE":
+        handle = normalize_handle(value)
+        return f"handle:{handle}" if handle else ""
+    return ""
+
+
 def normalize_title(raw):
     """Normalize a title for comparison: no accents, punctuation or trailing parentheses, lower case."""
     s = str(raw).strip()

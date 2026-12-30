@@ -72,7 +72,8 @@ for work in all_works:
 
     location = work.get("primary_location") or {}
     records_list.append({
-        "DOI": doi,
+        "PID": doi,
+        "PID_Type": "DOI" if doi else "",
         "Title": work.get("title") or "",
         "Creators": extract_authors(work),
         "Description": extract_abstract(work),
